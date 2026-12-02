@@ -88,6 +88,7 @@ footer { color: silver; font-size: 0.8em; border-top: 1px solid gray; margin-top
 <div class="meter" id="level-meter"></div>
 <div class="meter" id="band-meter"></div>
 <div class="meter" id="ratio-meter"></div>
+<div class="meter" id="flatness-meter"></div>
 </div>
 </fieldset>
 <fieldset>
@@ -149,7 +150,7 @@ const payload_error = 1 << 8, decoded_frame = 1 << 11;
 const tracking = { seen: false, cfo: 0, sfo: 0, busy: false };
 const level = { rms: -200, peak: -200, held: -200, time: 0 };
 /* listen before talk as the decoder measures it every symbol: the level in the band and the band over the reference */
-const band = { seen: false, level: -200, ratio: 0 };
+const band = { seen: false, level: -200, ratio: 0, flatness: 0 };
 /* the meters, like the views, take no time while turned off, and nothing is redrawn while all are off */
 let meters_on = false, drawing = false;
 const meters = {};
@@ -201,6 +202,9 @@ function make_meters() {
 	const ratio = x => (Math.max(-10, Math.min(50, x)) + 10) / 60;
 	make_meter("ratio-meter", "band over reference", ratio, [-10, 0, 10, 20, 30, 40, 50], [0, 10, 20, 30, 40]);
 	meters["ratio-meter"].note.textContent = "power per Hz over that of 2900 to 3400 Hz";
+	const flatness = x => (Math.max(-60, Math.min(0, x)) + 60) / 60;
+	make_meter("flatness-meter", "band flatness", flatness, [-60, -50, -40, -30, -20, -10, 0], [-50, -40, -30, -20, -10], [], false);
+	meters["flatness-meter"].note.textContent = "spectral flatness, about -2.5 dB for noise, far below for tones and speech";
 }
 function signed(x, digits, unit) {
 	return (x > 0 ? "+" : "") + x.toFixed(digits) + " " + unit;
@@ -225,9 +229,9 @@ function draw_meters() {
 	} else {
 		cfo.value.textContent = sfo.value.textContent = "no frame yet";
 	}
-	const bnd = meters["band-meter"], rat = meters["ratio-meter"];
+	const bnd = meters["band-meter"], rat = meters["ratio-meter"], flt = meters["flatness-meter"];
 	if (!listening) {
-		for (const meter of [lvl, bnd, rat]) {
+		for (const meter of [lvl, bnd, rat, flt]) {
 			meter.bar.style.width = "0";
 			meter.value.textContent = "not listening";
 		}
@@ -239,9 +243,12 @@ function draw_meters() {
 		bnd.bar.style.width = 100 * bnd.position(band.level) + "%";
 		bnd.value.textContent = (band.level < -90 ? "< -90" : band.level.toFixed(0)) + " dB";
 		show_signed(rat, band.ratio, false, signed(band.ratio, 1, "dB"));
+		flt.bar.style.left = "0";
+		flt.bar.style.width = 100 * flt.position(band.flatness) + "%";
+		flt.value.textContent = (band.flatness < -60 ? "< -60" : band.flatness.toFixed(1)) + " dB";
 	} else {
-		bnd.bar.style.width = rat.bar.style.width = "0";
-		bnd.value.textContent = rat.value.textContent = "measuring";
+		bnd.bar.style.width = rat.bar.style.width = flt.bar.style.width = "0";
+		bnd.value.textContent = rat.value.textContent = flt.value.textContent = "measuring";
 	}
 	/* the peak holds for a second and a half, then falls by 20 dB per second */
 	const age = (performance.now() - level.time) / 1000;
@@ -528,8 +535,8 @@ function receive(dec, samples) {
 	tracking.sfo = values[1];
 	tracking.busy = dec.busy() > 0;
 	if (meters_on && dec.listen() > 0) {
-		const measured = new Float32Array(dec.memory.buffer, dec.band.value, 2);
-		Object.assign(band, { seen: true, level: measured[0], ratio: measured[1] });
+		const measured = new Float32Array(dec.memory.buffer, dec.band.value, 3);
+		Object.assign(band, { seen: true, level: measured[0], ratio: measured[1], flatness: measured[2] });
 	}
 }
 function flush(dec) {
