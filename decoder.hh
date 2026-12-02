@@ -47,6 +47,10 @@ struct Decoder : Common
 	// so wait this long after it for the sync and the symbol after it, with some room for preamble() to move the windows
 	static const int sync_delay = buffer_len - 3 * symbol_len - sync_start + (filter_len - 1) / 2;
 	static_assert(sync_start - symbol_len >= window_margin, "sync too early in the buffer");
+	// for listen before talk, the bins of the sync detection, a quarter of a tone or 3.75 Hz wide, of the modem's band,
+	// 300 to 2700 Hz, and of the reference band just above it, 2900 to 3400 Hz, whole bins within
+	static const int band_low = (300 * 2 * symbol_len + rate - 1) / rate, band_high = 2700 * 2 * symbol_len / rate;
+	static const int ref_low = (2900 * 2 * symbol_len + rate - 1) / rate, ref_high = 3400 * 2 * symbol_len / rate;
 	static_assert(sync_start + symbol_len + 3 * symbol_len + 3 * guard_len <= buffer_len, "sync too late in the buffer");
 	static const int tone_off = - tone_count / 2;
 	// what happened during a call of feed(), as reported by its return value
@@ -70,7 +74,7 @@ struct Decoder : Common
 	DSP::BipBuffer<cmplx, buffer_len> input_hist;
 	DSP::BipBuffer<value, raw_len> raw_hist;
 	DSP::TheilSenEstimator<value, tone_count> tse;
-	RawSync<value, cmplx, symbol_len, carrier, cfo_range, tone_count, mls0_poly, mls0_seed> raw_sync;
+	RawSync<value, cmplx, symbol_len, carrier, cfo_range, tone_count, mls0_poly, mls0_seed, band_low, band_high, ref_low, ref_high> raw_sync;
 	CODE::HadamardDecoder<7> hadamard_decoder;
 	CODE::PolarListDecoder<mesg_type, code_max> polar_decoder;
 	CODE::PolarEncoder<code_type> polar_encoder;
@@ -610,9 +614,9 @@ struct Decoder : Common
 		events = 0;
 		const value *raw = raw_hist(sample);
 		// the detection also runs during a frame, as the decoder lags behind the input by a few symbols and
-		// the sync of a frame right after it would be gone by the end. It rests while waiting, so it keeps
-		// what it found
-		bool found = !pending && raw_sync(raw + raw_len - 2 * symbol_len);
+		// the sync of a frame right after it would be gone by the end. It ignores its trigger while waiting,
+		// so it keeps what it found, but keeps measuring the channel for listen before talk
+		bool found = raw_sync(raw + raw_len - 2 * symbol_len, !pending);
 		if (countdown) {
 			const cmplx *buf = input_hist(ddc(sample));
 			if (!--countdown)
@@ -642,6 +646,12 @@ struct Decoder : Common
 				preamble(buf);
 		}
 		return events;
+	}
+	// listen before talk: the level of the raw input in the modem's band in dB of a full scale sine, and the band's
+	// power per Hz over that of the reference band in dB, as means since the last call. False without a symbol since
+	bool listen(value &level, value &ratio)
+	{
+		return raw_sync.take(level, ratio);
 	}
 	// also while waiting for the preamble after a sync
 	bool busy()

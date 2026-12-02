@@ -80,8 +80,16 @@ and a decoder that recovers it, with polar codes and PSK/QAM modulations in a
   it kept (`catch_up()`), and `refine()` picks the start among the candidates
   within a symbol of the best window by the correlation between consecutive
   symbols, which also gives the fraction of a tone of the CFO. `preamble()`
-  then estimates SFO and residual CFO. The detection rests while waiting, so
-  it keeps what it found, and `busy()` counts the waiting. It keeps running
+  then estimates SFO and residual CFO. The detection ignores its trigger
+  while waiting, so it keeps what it found, and `busy()` counts the waiting.
+  It keeps hopping and taking its FFT all the time, also while waiting and
+  during a frame, for listen before talk: from the same spectrum it sums the
+  power in the modem's band, the bins from 300 to 2700 Hz, and in a reference
+  band just above it, 2900 to 3400 Hz, and `Decoder::listen()` gives their
+  means since the last call, the level in dB of a full scale sine and the
+  band's power per Hz over the reference's in dB. That costs two sums per
+  symbol, and the FFT during the few symbols of waiting. Whether the channel
+  is free is the client's decision. The detection keeps running
   during a frame: the decoder lags a few symbols behind the input, and the
   sync of a frame right after another would be gone by its end. As the
   detection hops by a symbol, but frames by a symbol and its guard interval,

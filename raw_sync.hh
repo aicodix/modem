@@ -22,7 +22,11 @@ Copyright 2026 Ahmet Inan <inan@aicodix.de>
 // symbols on the baseband, and the fraction of a tone of the CFO.
 // The tone_count tones of the sync symbols are BPSK from the MLS of poly and seed, centered
 // on carrier, the tone at the center, so the known ratio of adjacent tones is +1 or -1.
-template<typename value, typename cmplx, int symbol_len, int carrier, int range, int tone_count, int poly, int seed>
+// It hops and takes its FFT every symbol, also while the trigger is off, so the same spectrum
+// tells clients whether the channel is free before they send (listen before talk): the power
+// in the bins from band_low to band_high, the modem's band, and from ref_low to ref_high, a
+// reference band just above it, which only needs two sums.
+template<typename value, typename cmplx, int symbol_len, int carrier, int range, int tone_count, int poly, int seed, int band_low, int band_high, int ref_low, int ref_high>
 class RawSync {
 	typedef DSP::Const<value> Const;
 	static const int fft_len = 2 * symbol_len;
@@ -33,6 +37,9 @@ class RawSync {
 	// the bins whose ratio the search over the shifts reads
 	static const int low = first - range, high = first + 2 * (pairs - 1) + range;
 	static_assert(low >= 2 && high <= symbol_len, "the shifts reach beyond the spectrum");
+	static_assert(0 < band_low && band_low < band_high && band_high < ref_low && ref_low < ref_high && ref_high <= symbol_len, "the bands must lie within the spectrum");
+	// a full scale sine puts (fft_len / 4)^2 in its bin through the Hann window, and a quarter of that into each bin beside it
+	static constexpr value full_scale = value(1.5) * value(fft_len / 4) * value(fft_len / 4);
 	DSP::RealToHalfComplexTransform<fft_len, cmplx> fwd;
 	value win[fft_len], tmp[fft_len];
 	cmplx spec[symbol_len + 1];
@@ -46,6 +53,9 @@ class RawSync {
 	cmplx sum_max = 0;
 	int cfo_max = 0;
 	int hop = 0;
+	// the power in the band and in the reference band, summed over the hops since the last take()
+	value band_sum = 0, ref_sum = 0;
+	int hops = 0;
 
 	static cmplx demod_or_erase(cmplx curr, cmplx prev) {
 		if (norm(prev) > value(0)) {
@@ -97,8 +107,8 @@ public:
 		}
 	}
 
-	// takes the last fft_len samples of the raw input
-	bool operator()(const value *samples) {
+	// takes the last fft_len samples of the raw input, only fires while trigger is set
+	bool operator()(const value *samples, bool trigger = true) {
 		if (++hop < symbol_len)
 			return false;
 		hop = 0;
@@ -106,6 +116,13 @@ public:
 		for (int i = 0; i < fft_len; ++i)
 			tmp[i] = win[i] * samples[i];
 		fwd(spec, tmp);
+		for (int i = band_low; i <= band_high; ++i)
+			band_sum += norm(spec[i]);
+		for (int i = ref_low; i <= ref_high; ++i)
+			ref_sum += norm(spec[i]);
+		++hops;
+		if (!trigger)
+			return false;
 		// the tone before is a whole tone, two bins, lower
 		for (int i = low; i <= high; ++i) {
 			cmplx r = demod_or_erase(spec[i], spec[i - 2]);
@@ -143,6 +160,22 @@ public:
 		shift = std::nearbyint(arg(sum_max) * symbol_len / Const::TwoPi());
 		shift = (shift + symbol_len) % symbol_len;
 		cfo_bins = cfo_max;
+		return true;
+	}
+
+	// the means since the last call: the power in the band in dB of a full scale sine, and the band's power per bin
+	// over that of the reference band in dB. False without a hop since
+	bool take(value &level, value &ratio) {
+		if (!hops)
+			return false;
+		// the power per bin and hop, a little more than none to keep digital silence finite
+		value tiny = value(1e-20) * full_scale;
+		value band = band_sum / value(hops * (band_high - band_low + 1)) + tiny;
+		value ref = ref_sum / value(hops * (ref_high - ref_low + 1)) + tiny;
+		level = DSP::decibel(band * value(band_high - band_low + 1) / full_scale);
+		ratio = DSP::decibel(band / ref);
+		band_sum = ref_sum = 0;
+		hops = 0;
 		return true;
 	}
 
