@@ -86,6 +86,8 @@ footer { color: silver; font-size: 0.8em; border-top: 1px solid gray; margin-top
 <div class="meter" id="cfo-meter"></div>
 <div class="meter" id="sfo-meter"></div>
 <div class="meter" id="level-meter"></div>
+<div class="meter" id="band-meter"></div>
+<div class="meter" id="ratio-meter"></div>
 </div>
 </fieldset>
 <fieldset>
@@ -146,6 +148,8 @@ const payload_error = 1 << 8, decoded_frame = 1 << 11;
 /* the CFO and SFO the decoder tracks after each symbol, held after the frame, and the level of the microphone */
 const tracking = { seen: false, cfo: 0, sfo: 0, busy: false };
 const level = { rms: -200, peak: -200, held: -200, time: 0 };
+/* listen before talk as the decoder measures it every symbol: the level in the band and the band over the reference */
+const band = { seen: false, level: -200, ratio: 0 };
 /* the meters, like the views, take no time while turned off, and nothing is redrawn while all are off */
 let meters_on = false, drawing = false;
 const meters = {};
@@ -191,6 +195,12 @@ function make_meters() {
 	make_meter("level-meter", "level", dB, [-90, -80, -70, -60, -50, -40, -30, -20, -10, 0], [-80, -60, -40, -20, 0], [], false);
 	meters["level-meter"].bar.classList.add("level");
 	meters["level-meter"].note.textContent = "RMS and peak, dB of a full scale sine";
+	make_meter("band-meter", "band", dB, [-90, -80, -70, -60, -50, -40, -30, -20, -10, 0], [-80, -60, -40, -20, 0], [], false);
+	meters["band-meter"].bar.classList.add("level");
+	meters["band-meter"].note.textContent = "300 to 2700 Hz, dB of a full scale sine";
+	const ratio = x => (Math.max(-10, Math.min(50, x)) + 10) / 60;
+	make_meter("ratio-meter", "band over reference", ratio, [-10, 0, 10, 20, 30, 40, 50], [0, 10, 20, 30, 40]);
+	meters["ratio-meter"].note.textContent = "power per Hz over that of 2900 to 3400 Hz";
 }
 function signed(x, digits, unit) {
 	return (x > 0 ? "+" : "") + x.toFixed(digits) + " " + unit;
@@ -215,11 +225,23 @@ function draw_meters() {
 	} else {
 		cfo.value.textContent = sfo.value.textContent = "no frame yet";
 	}
+	const bnd = meters["band-meter"], rat = meters["ratio-meter"];
 	if (!listening) {
-		lvl.bar.style.width = "0";
+		for (const meter of [lvl, bnd, rat]) {
+			meter.bar.style.width = "0";
+			meter.value.textContent = "not listening";
+		}
 		lvl.peak.hidden = true;
-		lvl.value.textContent = "not listening";
 		return;
+	}
+	if (band.seen) {
+		bnd.bar.style.left = "0";
+		bnd.bar.style.width = 100 * bnd.position(band.level) + "%";
+		bnd.value.textContent = (band.level < -90 ? "< -90" : band.level.toFixed(0)) + " dB";
+		show_signed(rat, band.ratio, false, signed(band.ratio, 1, "dB"));
+	} else {
+		bnd.bar.style.width = rat.bar.style.width = "0";
+		bnd.value.textContent = rat.value.textContent = "measuring";
 	}
 	/* the peak holds for a second and a half, then falls by 20 dB per second */
 	const age = (performance.now() - level.time) / 1000;
@@ -388,8 +410,10 @@ function analyzer_controls() {
 	const meters = element("meters-on").checked;
 	element("meters").hidden = !meters;
 	/* start over, so the level doesn't show what it measured before it was turned off */
-	if (meters && !meters_on)
+	if (meters && !meters_on) {
 		Object.assign(level, { rms: -200, peak: -200, held: -200, time: 0 });
+		band.seen = false;
+	}
 	meters_on = meters;
 	const any = meters || spectrum || scope || channel || element("constellation-on").checked;
 	if (any && !drawing) {
@@ -503,6 +527,10 @@ function receive(dec, samples) {
 	tracking.cfo = values[0];
 	tracking.sfo = values[1];
 	tracking.busy = dec.busy() > 0;
+	if (meters_on && dec.listen() > 0) {
+		const measured = new Float32Array(dec.memory.buffer, dec.band.value, 2);
+		Object.assign(band, { seen: true, level: measured[0], ratio: measured[1] });
+	}
 }
 function flush(dec) {
 	const silence = new Float32Array(1024);
@@ -599,6 +627,7 @@ async function listen() {
 		const source = context.createMediaStreamSource(stream);
 		source.connect(tap);
 		listening = { stream, source, tap };
+		band.seen = false;
 		/* iOS ends the microphone when the app goes to the background */
 		for (const track of stream.getAudioTracks())
 			track.addEventListener("ended", () => {
