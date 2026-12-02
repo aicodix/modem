@@ -8,6 +8,7 @@ Copyright 2026 Ahmet Inan <inan@aicodix.de>
 
 #include "fft.hh"
 #include "mls.hh"
+#include "log2.hh"
 
 // Sync detection on the real input before mixing and filtering, so nothing else has to
 // run while waiting for a sync. Every symbol_len samples it takes a Hann window over the
@@ -25,7 +26,10 @@ Copyright 2026 Ahmet Inan <inan@aicodix.de>
 // It hops and takes its FFT every symbol, also while the trigger is off, so the same spectrum
 // tells clients whether the channel is free before they send (listen before talk): the power
 // in the bins from band_low to band_high, the modem's band, and from ref_low to ref_high, a
-// reference band just above it, which only needs two sums.
+// reference band just above it, which only needs two sums, and the spectral flatness of the
+// band, the geometric over the arithmetic mean of the power of its bins in each hop, which
+// tells noise, about -2.5 dB through the window, from tones and speech, far below it. That
+// takes a logarithm of every bin of the band, from its exponent and a short series.
 template<typename value, typename cmplx, int symbol_len, int carrier, int range, int tone_count, int poly, int seed, int band_low, int band_high, int ref_low, int ref_high>
 class RawSync {
 	typedef DSP::Const<value> Const;
@@ -53,8 +57,9 @@ class RawSync {
 	cmplx sum_max = 0;
 	int cfo_max = 0;
 	int hop = 0;
-	// the power in the band and in the reference band, summed over the hops since the last take()
-	value band_sum = 0, ref_sum = 0;
+	// the power in the band and in the reference band, and the flatness of the band in bits, summed over the hops
+	// since the last take()
+	value band_sum = 0, ref_sum = 0, flat_sum = 0;
 	int hops = 0;
 
 	static cmplx demod_or_erase(cmplx curr, cmplx prev) {
@@ -116,8 +121,16 @@ public:
 		for (int i = 0; i < fft_len; ++i)
 			tmp[i] = win[i] * samples[i];
 		fwd(spec, tmp);
-		for (int i = band_low; i <= band_high; ++i)
-			band_sum += norm(spec[i]);
+		// a little more than none in every bin keeps the logarithm of digital silence finite, which is then flat
+		value tiny = value(1e-20) * full_scale, sum = 0, logs = 0;
+		for (int i = band_low; i <= band_high; ++i) {
+			value power = norm(spec[i]);
+			sum += power;
+			logs += DSP::log2(power + tiny);
+		}
+		band_sum += sum;
+		value bins = band_high - band_low + 1;
+		flat_sum += logs / bins - DSP::log2(sum / bins + tiny);
 		for (int i = ref_low; i <= ref_high; ++i)
 			ref_sum += norm(spec[i]);
 		++hops;
@@ -163,9 +176,9 @@ public:
 		return true;
 	}
 
-	// the means since the last call: the power in the band in dB of a full scale sine, and the band's power per bin
-	// over that of the reference band in dB. False without a hop since
-	bool take(value &level, value &ratio) {
+	// the means since the last call: the power in the band in dB of a full scale sine, the band's power per bin
+	// over that of the reference band in dB, and the spectral flatness of the band in dB. False without a hop since
+	bool take(value &level, value &ratio, value &flatness) {
 		if (!hops)
 			return false;
 		// the power per bin and hop, a little more than none to keep digital silence finite
@@ -174,7 +187,9 @@ public:
 		value ref = ref_sum / value(hops * (ref_high - ref_low + 1)) + tiny;
 		level = DSP::decibel(band * value(band_high - band_low + 1) / full_scale);
 		ratio = DSP::decibel(band / ref);
-		band_sum = ref_sum = 0;
+		// 10*l(2)/l(10)
+		flatness = value(3.010299956639811952137388947244930267682) * flat_sum / value(hops);
+		band_sum = ref_sum = flat_sum = 0;
 		hops = 0;
 		return true;
 	}

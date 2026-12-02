@@ -89,9 +89,16 @@ and a decoder that recovers it, with polar codes and PSK/QAM modulations in a
   power in the modem's band, the bins from 300 to 2700 Hz, and in a reference
   band just above it, 2900 to 3400 Hz, and `Decoder::listen()` gives their
   means since the last call, the level in dB of a full scale sine and the
-  band's power per Hz over the reference's in dB. That costs two sums per
-  symbol, and the FFT during the few symbols of waiting. Whether the channel
-  is free is the client's decision. The detection keeps running
+  band's power per Hz over the reference's in dB, and the spectral flatness of
+  the band, the geometric over the arithmetic mean of the power of its bins in
+  each symbol, in dB, with `log2()` from `dsp`: about -2.5 dB for white
+  noise, as for any noise through the window, -1.5 dB for a ROBUSTO frame,
+  whose tones all carry about the same power, so only `busy()` tells a frame
+  from noise, and far below for tones and speech, -30 dB and less for a tone
+  20 dB above the noise. That costs two sums and a logarithm per bin of the
+  band per symbol, and the FFT during the few symbols of waiting: about 1.5
+  percent more time in the module while waiting for a sync. Whether the
+  channel is free is the client's decision. The detection keeps running
   during a frame: the decoder lags a few symbols behind the input, and the
   sync of a frame right after another would be gone by its end. As the
   detection hops by a symbol, but frames by a symbol and its guard interval,

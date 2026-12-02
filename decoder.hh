@@ -647,11 +647,13 @@ struct Decoder : Common
 		}
 		return events;
 	}
-	// listen before talk: the level of the raw input in the modem's band in dB of a full scale sine, and the band's
-	// power per Hz over that of the reference band in dB, as means since the last call. False without a symbol since
-	bool listen(value &level, value &ratio)
+	// listen before talk: the level of the raw input in the modem's band in dB of a full scale sine, the band's
+	// power per Hz over that of the reference band in dB, and the spectral flatness of the band, the geometric over
+	// the arithmetic mean of its power per bin of each symbol, in dB, as means since the last call. False without a
+	// symbol since
+	bool listen(value &level, value &ratio, value &flatness)
 	{
-		return raw_sync.take(level, ratio);
+		return raw_sync.take(level, ratio, flatness);
 	}
 	// also while waiting for the preamble after a sync
 	bool busy()

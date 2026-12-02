@@ -31,10 +31,11 @@ float stats[9];
 /* the CFO in Hz and SFO in ppm the decoder tracks, after each symbol */
 __attribute__((visibility("default")))
 float tracking[2];
-/* listen before talk: the level of the input in the modem's band, 300 to 2700 Hz, in dB of a full scale sine, and the
-band's power per Hz over that of a reference band just above it, 2900 to 3400 Hz, in dB, set by listen() */
+/* listen before talk: the level of the input in the modem's band, 300 to 2700 Hz, in dB of a full scale sine, the
+band's power per Hz over that of a reference band just above it, 2900 to 3400 Hz, in dB, and the spectral flatness
+of the band in dB, about -2.5 for white noise and far below for tones and speech, set by listen() */
 __attribute__((visibility("default")))
-float band[2];
+float band[3];
 
 static void update(int events)
 {
@@ -106,11 +107,12 @@ or 0 without a whole symbol since, leaving band as it is */
 __attribute__((visibility("default")))
 int listen()
 {
-	value level, ratio;
-	if (!decoder.listen(level, ratio))
+	value level, ratio, flatness;
+	if (!decoder.listen(level, ratio, flatness))
 		return 0;
 	band[0] = level;
 	band[1] = ratio;
+	band[2] = flatness;
 	return 1;
 }
 
