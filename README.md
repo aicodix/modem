@@ -48,11 +48,3 @@ Encode ```uncoded.dat``` to [analytic](https://en.wikipedia.org/wiki/Analytic_si
 ```
 ./encode - 8000 16 2 uncoded.dat 2000 | ../disorders/multipath - - ../disorders/multipath.txt 10 | ../disorders/cfo - - 234.567 | ../disorders/sfo - - 147 | ../disorders/awgn - - -30 | ./decode - - | diff -q -s uncoded.dat -
 ```
-
-### Reading
-
-* Robust frequency and timing synchronization for OFDM  
-by Timothy M. Schmidl and Donald C. Cox - 1997
-* On Timing Offset Estimation for OFDM Systems  
-by H. Minn, M. Zeng, and V. K. Bhargava - 2000
-

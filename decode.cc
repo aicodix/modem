@@ -73,7 +73,7 @@ struct Decoder
 	DSP::Hilbert<cmplx, filter_len> hilbert;
 	DSP::BipBuffer<cmplx, buffer_len> input_hist;
 	DSP::TheilSenEstimator<value, cons_cols> tse;
-	FrequencySync<value, cmplx, search_pos, symbol_len/2, guard_len> correlator;
+	FrequencySync<value, cmplx, search_pos, symbol_len/2, guard_len> sync;
 	CODE::CRC<uint16_t> crc0;
 	CODE::CRC<uint32_t> crc1;
 	CODE::OrderedStatisticsDecoder<255, 71, 4> osddec;
@@ -146,7 +146,7 @@ struct Decoder
 		return input_hist(tmp);
 	}
 	Decoder(uint8_t *out, int *len, DSP::ReadPCM<value> *pcm, int skip_count) :
-		pcm(pcm), correlator(mls0_seq()), crc0(0xA8F4), crc1(0x8F6E37A0)
+		pcm(pcm), sync(mls0_seq()), crc0(0xA8F4), crc1(0x8F6E37A0)
 	{
 		CODE::BoseChaudhuriHocquenghemGenerator<255, 71>::matrix(genmat, true, {
 			0b100011101, 0b101110111, 0b111110011, 0b101101001,
@@ -166,10 +166,10 @@ struct Decoder
 				if (!pcm->good())
 					return;
 				buf = next_sample();
-			} while (!correlator(buf));
+			} while (!sync(buf));
 
-			symbol_pos = correlator.symbol_pos;
-			cfo_rad = correlator.cfo_rad;
+			symbol_pos = sync.symbol_pos;
+			cfo_rad = sync.cfo_rad;
 			std::cerr << "symbol pos: " << symbol_pos << std::endl;
 			std::cerr << "coarse cfo: " << cfo_rad * (rate / Const::TwoPi()) << " Hz " << std::endl;
 
