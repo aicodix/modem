@@ -25,6 +25,8 @@ Copyright 2026 Ahmet Inan <inan@aicodix.de>
 // only the tones count, so it doesn't lose sensitivity at higher sample rates. Searching all
 // shifts lets noise reach a metric of about 0.36 at 48000 Hz, and tones, chirps, hum and
 // harmonics stay below 0.34, so the threshold is 0.4. A clean sync gives about one.
+// carrier_range() limits the search to carriers between two frequencies, which keeps signals
+// outside of it, such as ultrasonic ones, from being found.
 template<typename value, typename cmplx, int search_pos, int symbol_len, int guard_len>
 class FrequencySync {
 	typedef DSP::Const<value> Const;
@@ -39,6 +41,8 @@ class FrequencySync {
 	value metric_max = 0;
 	cmplx sum_max = 0;
 	int shift_max = 0;
+	// the shifts the search reads, in bins of fft_len
+	int shift_low = -symbol_len, shift_high = symbol_len - 1;
 	int hop = 0;
 
 	static int bin(int carrier) {
@@ -86,6 +90,16 @@ public:
 			kern[i] = conj(kern[i]) / value(fft_len * pairs);
 	}
 
+	// carriers from min_rad to max_rad, the whole spectrum if that covers it, which is the default
+	void carrier_range(value min_rad, value max_rad) {
+		shift_low = std::floor(min_rad * fft_len / Const::TwoPi());
+		shift_high = std::ceil(max_rad * fft_len / Const::TwoPi());
+		if (shift_low < -symbol_len || shift_high > symbol_len - 1 || shift_low > shift_high) {
+			shift_low = -symbol_len;
+			shift_high = symbol_len - 1;
+		}
+	}
+
 	bool operator()(const cmplx *samples) {
 		if (++hop < symbol_len)
 			return false;
@@ -104,8 +118,8 @@ public:
 
 		int shift = 0;
 		value peak = 0;
-		for (int i = 0; i < fft_len; ++i) {
-			value power = norm(tmp1[i]);
+		for (int i = shift_low; i <= shift_high; ++i) {
+			value power = norm(tmp1[bin(i)]);
 			if (power > peak) {
 				peak = power;
 				shift = i;
@@ -116,7 +130,7 @@ public:
 		// keep the best window until the next one is worse
 		if (metric > threshold && metric > metric_max) {
 			metric_max = metric;
-			sum_max = tmp1[shift];
+			sum_max = tmp1[bin(shift)];
 			shift_max = shift;
 			return false;
 		}
@@ -147,8 +161,7 @@ public:
 		// the correlation only knows the CFO modulo a tone, the search knows it within a quarter of a tone
 		value tone = Const::TwoPi() / value(symbol_len);
 		frac_cfo = - arg(P) / value(symbol_len);
-		int bins = shift_max < symbol_len ? shift_max : shift_max - fft_len;
-		value coarse = bins * tone / value(2);
+		value coarse = shift_max * tone / value(2);
 		cfo_rad = frac_cfo + tone * std::nearbyint((coarse - frac_cfo) / tone);
 		if (cfo_rad >= Const::Pi())
 			cfo_rad -= Const::TwoPi();
