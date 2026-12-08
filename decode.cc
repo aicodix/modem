@@ -9,7 +9,7 @@ Copyright 2021 Ahmet Inan <inan@aicodix.de>
 #include <cstdint>
 #include <cmath>
 namespace DSP { using std::abs; using std::min; using std::cos; using std::sin; }
-#include "schmidl_cox.hh"
+#include "frequency_sync.hh"
 #include "bip_buffer.hh"
 #include "theil_sen.hh"
 #include "xorshift.hh"
@@ -73,7 +73,7 @@ struct Decoder
 	DSP::Hilbert<cmplx, filter_len> hilbert;
 	DSP::BipBuffer<cmplx, buffer_len> input_hist;
 	DSP::TheilSenEstimator<value, cons_cols> tse;
-	SchmidlCox<value, cmplx, search_pos, symbol_len/2, guard_len> correlator;
+	FrequencySync<value, cmplx, search_pos, symbol_len/2, guard_len> correlator;
 	CODE::CRC<uint16_t> crc0;
 	CODE::CRC<uint32_t> crc1;
 	CODE::OrderedStatisticsDecoder<255, 71, 4> osddec;
