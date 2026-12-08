@@ -139,7 +139,7 @@ struct Encoder
 			fdom[bin(i)] = code_fac * nrz(seq2());
 		symbol();
 	}
-	void schmidl_cox()
+	void sync_symbol()
 	{
 		CODE::MLS seq0(mls0_poly);
 		value mls0_fac = std::sqrt(value(2 * symbol_len) / value(mls0_len));
@@ -287,7 +287,7 @@ struct Encoder
 		papr_min = cmplx(1000, 1000), papr_max = cmplx(-1000, -1000);
 		pilot_block();
 		for (int k = 0; k < count; ++k) {
-			schmidl_cox();
+			sync_symbol();
 			meta_data((call_sign << 8) | oper_mode);
 			pilot_block();
 			for (int i = 0; i < data_bits; ++i)
