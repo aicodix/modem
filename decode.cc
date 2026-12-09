@@ -340,9 +340,16 @@ struct Decoder
 		for (int i = 0; i < guard_len; ++i)
 			osc();
 		fwd(fdom, tdom);
+		// the timing drifts by the SFO, which turns the phase of the tones by a slope, and the window may
+		// have moved by whole samples since the last symbol, which turns them by the CFO too. Take off what
+		// is predicted, as the phase against the nearest constellation points wraps at larger slopes, and
+		// the Theil-Sen estimator then gets it wrong. What is left of the slope corrects the prediction, and
+		// the window moves whenever it is half a sample off
+		int timing_shift = 0;
+		value timing_error = 0, timing_drift = 0, sum_yint = 0;
 		std::cerr << "demod ";
 		for (int j = 0; j < cons_rows; ++j) {
-			for (int i = 0; i < symbol_len+guard_len; ++i)
+			for (int i = 0; i < symbol_len+guard_len+timing_shift; ++i)
 				buf = next_sample();
 			for (int i = 0; i < symbol_len; ++i)
 				tdom[i] = buf[i] * osc();
@@ -351,37 +358,31 @@ struct Decoder
 			for (int i = 0; i < cons_cols; ++i)
 				prev[i] = fdom[bin(i+code_off)];
 			fwd(fdom, tdom);
+			value predicted = timing_drift - timing_shift;
 			for (int i = 0; i < cons_cols; ++i)
-				cons[cons_cols*j+i] = demod_or_erase(fdom[bin(i+code_off)], prev[i]);
+				cons[cons_cols*j+i] = demod_or_erase(fdom[bin(i+code_off)], prev[i]) *
+					DSP::polar<value>(1, (i+code_off) * predicted * Const::TwoPi() / symbol_len - timing_shift * cfo_rad);
+			for (int i = 0; i < cons_cols; ++i) {
+				code_type tmp[mod_max];
+				mod_hard(tmp, cons[cons_cols*j+i]);
+				index[i] = i + code_off;
+				phase[i] = arg(cons[cons_cols*j+i] * conj(mod_map(tmp)));
+			}
+			tse.compute(index, phase, cons_cols);
+			sum_yint += tse.yint();
+			for (int i = 0; i < cons_cols; ++i)
+				cons[cons_cols*j+i] *= DSP::polar<value>(1, -tse(i+code_off));
+			value residual = - tse.slope() * symbol_len / Const::TwoPi();
+			timing_error += predicted + residual;
+			timing_drift += value(0.25) * residual;
+			timing_shift = std::nearbyint(timing_error + timing_drift);
 			std::cerr << ".";
 		}
 		std::cerr << " done" << std::endl;
-		if (1) {
-			value sum_slope = 0, sum_yint = 0;
-			for (int j = 0; j < cons_rows; ++j) {
-				for (int i = 0; i < cons_cols; ++i) {
-					code_type tmp[mod_max];
-					mod_hard(tmp, cons[cons_cols*j+i]);
-					index[i] = i + code_off;
-					phase[i] = arg(cons[cons_cols*j+i] * conj(mod_map(tmp)));
-				}
-				tse.compute(index, phase, cons_cols);
-				//std::cerr << "Theil-Sen slope = " << tse.slope() << std::endl;
-				//std::cerr << "Theil-Sen yint = " << tse.yint() << std::endl;
-				sum_slope += tse.slope();
-				sum_yint += tse.yint();
-				for (int i = 0; i < cons_cols; ++i)
-					cons[cons_cols*j+i] *= DSP::polar<value>(1, -tse(i+code_off));
-			}
-			value avg_slope = sum_slope / cons_rows;
-			value avg_yint = sum_yint / cons_rows;
-			//for (int i = 0; i < cons_cnt; ++i)
-			//	cons[i] *= DSP::polar<value>(1, -(avg_yint+avg_slope*((i%cons_cols)+code_off)));
-			sfo_rad -= avg_slope * symbol_len / value(symbol_len+guard_len);
-			cfo_rad += avg_yint / (symbol_len+guard_len);
-			std::cerr << "coarse sfo: " << 1000000 * sfo_rad / Const::TwoPi() << " ppm" << std::endl;
-			std::cerr << "finer cfo: " << cfo_rad * (rate / Const::TwoPi()) << " Hz " << std::endl;
-		}
+		sfo_rad = Const::TwoPi() * timing_drift / (symbol_len+guard_len);
+		cfo_rad += sum_yint / cons_rows / (symbol_len+guard_len);
+		std::cerr << "coarse sfo: " << 1000000 * sfo_rad / Const::TwoPi() << " ppm" << std::endl;
+		std::cerr << "finer cfo: " << cfo_rad * (rate / Const::TwoPi()) << " Hz " << std::endl;
 		if (1) {
 			std::cerr << "Es/N0 (dB):";
 			value sp = 0, np = 0;
