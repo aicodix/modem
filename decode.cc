@@ -79,7 +79,6 @@ struct Decoder
 	mesg_type mesg[max_bits], mess[code_len];
 	code_type code[code_len];
 	cmplx cons[cons_total], prev[cons_cols];
-	value weight[cons_total];
 	cmplx fdom[symbol_len], tdom[symbol_len];
 	value index[cons_cols], phase[cons_cols];
 	value cfo_rad, sfo_rad;
@@ -95,15 +94,6 @@ struct Decoder
 	static int nrz(bool bit)
 	{
 		return 1 - 2 * bit;
-	}
-	static cmplx demod_or_erase(cmplx curr, cmplx prev)
-	{
-		if (!(norm(prev) > 0))
-			return 0;
-		cmplx cons = curr / prev;
-		if (!(norm(cons) <= 4))
-			return 0;
-		return cons;
 	}
 	const cmplx *mls0_seq()
 	{
@@ -241,15 +231,15 @@ struct Decoder
 			for (int i = 0; i < guard_len; ++i)
 				osc();
 			fwd(fdom, tdom);
-			for (int i = 0; i < cons_cols; ++i)
-				cons[cons_cols*j+i] = demod_or_erase(fdom[bin(i+code_off)], prev[i]);
-			// dividing by the tone of the symbol before amplifies its noise where it came out weak, so weigh each
-			// tone by its power, which curr * conj(prev) would do, normalized to keep the average precision
+			// dividing by the tone of the symbol before amplifies its noise where it came out weak, so take
+			// curr * conj(prev), which weighs each tone by its power, normalized by the average power of the
+			// tones before, which also gives the precision estimate the noise as the soft bits see it
 			value sum_power = 0;
 			for (int i = 0; i < cons_cols; ++i)
-				sum_power += weight[cons_cols*j+i] = norm(prev[i]);
+				sum_power += norm(prev[i]);
+			value scale = sum_power > 0 ? cons_cols / sum_power : 0;
 			for (int i = 0; i < cons_cols; ++i)
-				weight[cons_cols*j+i] = sum_power > 0 ? weight[cons_cols*j+i] * cons_cols / sum_power : 0;
+				cons[cons_cols*j+i] = scale * (fdom[bin(i+code_off)] * conj(prev[i]));
 			for (int i = 0; i < cons_cols; ++i)
 				prev[i] = fdom[bin(i+code_off)];
 			std::cerr << ".";
@@ -298,7 +288,7 @@ struct Decoder
 			// more resolution after rounding, which int16_t holds without clipping even the strong tones on
 			// fading channels, quantize() caps the slope
 			for (int i = 0; i < cons_cols; ++i)
-				mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
+				mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision);
 		}
 		std::cerr << std::endl;
 		int data_bits = 0;
