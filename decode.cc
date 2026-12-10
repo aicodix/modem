@@ -222,6 +222,7 @@ struct Decoder
 		fwd(fdom, tdom);
 		for (int i = 0; i < cons_cols; ++i)
 			prev[i] = fdom[bin(i+code_off)];
+		value frame_scale = 0;
 		std::cerr << "demod ";
 		for (int j = 0; j < cons_rows; ++j) {
 			for (int i = 0; i < symbol_len+guard_len; ++i)
@@ -232,14 +233,17 @@ struct Decoder
 				osc();
 			fwd(fdom, tdom);
 			// dividing by the tone of the symbol before amplifies its noise where it came out weak, so take
-			// curr * conj(prev), which weighs each tone by its power, normalized by the average power of the
-			// tones before, which also gives the precision estimate the noise as the soft bits see it
-			value sum_power = 0;
+			// curr * conj(prev), which weighs each tone by its power. One scale for the whole frame, from the
+			// power of the tones of the preamble, as normalizing each symbol by its own power undoes that
+			// weighting across the symbols on fading channels
+			if (!j) {
+				value sum_power = 0;
+				for (int i = 0; i < cons_cols; ++i)
+					sum_power += norm(prev[i]);
+				frame_scale = sum_power > 0 ? cons_cols / sum_power : 0;
+			}
 			for (int i = 0; i < cons_cols; ++i)
-				sum_power += norm(prev[i]);
-			value scale = sum_power > 0 ? cons_cols / sum_power : 0;
-			for (int i = 0; i < cons_cols; ++i)
-				cons[cons_cols*j+i] = scale * (fdom[bin(i+code_off)] * conj(prev[i]));
+				cons[cons_cols*j+i] = frame_scale * (fdom[bin(i+code_off)] * conj(prev[i]));
 			for (int i = 0; i < cons_cols; ++i)
 				prev[i] = fdom[bin(i+code_off)];
 			std::cerr << ".";
@@ -285,10 +289,10 @@ struct Decoder
 			value precision = sp / np;
 			value snr = DSP::decibel(precision);
 			std::cerr << " " << snr;
-			// more resolution after rounding, which int16_t holds without clipping even the strong tones on
-			// fading channels, quantize() caps the slope
+			// a fixed precision, as estimating it for each symbol would scale a faded symbol back up. It maps
+			// the average tone to about 127, leaving int16_t room for the strong ones
 			for (int i = 0; i < cons_cols; ++i)
-				mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision);
+				mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], 90);
 		}
 		std::cerr << std::endl;
 		int data_bits = 0;
