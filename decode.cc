@@ -387,32 +387,26 @@ struct Decoder
 		cfo_rad += sum_yint / cons_rows / (symbol_len+guard_len);
 		std::cerr << "coarse sfo: " << 1000000 * sfo_rad / Const::TwoPi() << " ppm" << std::endl;
 		std::cerr << "finer cfo: " << cfo_rad * (rate / Const::TwoPi()) << " Hz " << std::endl;
-		if (1) {
-			std::cerr << "Es/N0 (dB):";
-			value sp = 0, np = 0;
-			for (int j = 0; j < cons_rows; ++j) {
-				for (int i = 0; i < cons_cols; ++i) {
-					code_type tmp[mod_max];
-					mod_hard(tmp, cons[cons_cols*j+i]);
-					cmplx hard = mod_map(tmp);
-					cmplx error = cons[cons_cols*j+i] - hard;
-					sp += norm(hard);
-					np += norm(error);
-				}
-				value precision = sp / np;
-				value snr = DSP::decibel(precision);
-				std::cerr << " " << snr;
-				// more resolution after rounding, which int16_t holds without clipping even the strong tones on
-				// fading channels, quantize() caps the slope
-				for (int i = 0; i < cons_cols; ++i)
-					mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
+		std::cerr << "Es/N0 (dB):";
+		value sp = 0, np = 0;
+		for (int j = 0; j < cons_rows; ++j) {
+			for (int i = 0; i < cons_cols; ++i) {
+				code_type tmp[mod_max];
+				mod_hard(tmp, cons[cons_cols*j+i]);
+				cmplx hard = mod_map(tmp);
+				cmplx error = cons[cons_cols*j+i] - hard;
+				sp += norm(hard);
+				np += norm(error);
 			}
-			std::cerr << std::endl;
-		} else {
-			value precision = 8;
-			for (int i = 0; i < cons_cnt; ++i)
-				mod_soft(code+mod_bits*i, cons[i], precision);
+			value precision = sp / np;
+			value snr = DSP::decibel(precision);
+			std::cerr << " " << snr;
+			// more resolution after rounding, which int16_t holds without clipping even the strong tones on
+			// fading channels, quantize() caps the slope
+			for (int i = 0; i < cons_cols; ++i)
+				mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
 		}
+		std::cerr << std::endl;
 		lengthen();
 		polardec(nullptr, mesg, code, frozen_bits, code_order);
 		systematic();
