@@ -83,6 +83,7 @@ struct Decoder
 	mesg_type mesg[44096], mess[65536];
 	code_type code[65536];
 	cmplx cons[cons_max], prev[cols_max];
+	value weight[cons_max];
 	cmplx fdom[symbol_len], tdom[symbol_len];
 	value index[cols_max], phase[cols_max];
 	value cfo_rad, sfo_rad;
@@ -362,6 +363,13 @@ struct Decoder
 			for (int i = 0; i < cons_cols; ++i)
 				cons[cons_cols*j+i] = demod_or_erase(fdom[bin(i+code_off)], prev[i]) *
 					DSP::polar<value>(1, (i+code_off) * predicted * Const::TwoPi() / symbol_len - timing_shift * cfo_rad);
+			// dividing by the tone of the symbol before amplifies its noise where it came out weak, so weigh each
+			// tone by its power, which curr * conj(prev) would do, normalized to keep the average precision
+			value sum_power = 0;
+			for (int i = 0; i < cons_cols; ++i)
+				sum_power += weight[cons_cols*j+i] = norm(prev[i]);
+			for (int i = 0; i < cons_cols; ++i)
+				weight[cons_cols*j+i] = sum_power > 0 ? weight[cons_cols*j+i] * cons_cols / sum_power : 0;
 			for (int i = 0; i < cons_cols; ++i) {
 				code_type tmp[mod_max];
 				mod_hard(tmp, cons[cons_cols*j+i]);
@@ -399,7 +407,7 @@ struct Decoder
 				value snr = DSP::decibel(precision);
 				std::cerr << " " << snr;
 				for (int i = 0; i < cons_cols; ++i)
-					mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], precision);
+					mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], precision * weight[cons_cols*j+i]);
 			}
 			std::cerr << std::endl;
 		} else {
