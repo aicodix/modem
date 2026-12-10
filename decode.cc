@@ -42,11 +42,7 @@ template <typename value, typename cmplx, int rate>
 struct Decoder
 {
 	typedef int16_t code_type;
-#ifdef __AVX2__
 	typedef SIMD<code_type, 32> mesg_type;
-#else
-	typedef SIMD<code_type, 16> mesg_type;
-#endif
 	typedef DSP::Const<value> Const;
 	static const int code_order = 11;
 	static const int mod_bits = 2;
