@@ -41,12 +41,8 @@ void base37_decoder(char *str, long long int val, int len)
 template <typename value, typename cmplx, int rate>
 struct Decoder
 {
-	typedef float code_type;
-#ifdef __AVX2__
-	typedef SIMD<code_type, 32 / sizeof(code_type)> mesg_type;
-#else
-	typedef SIMD<code_type, 16 / sizeof(code_type)> mesg_type;
-#endif
+	typedef int16_t code_type;
+	typedef SIMD<code_type, 32> mesg_type;
 	typedef DSP::Const<value> Const;
 	static const int symbol_len = (1280 * rate) / 8000;
 	static const int filter_len = (((21 * rate) / 8000) & ~3) | 1;
@@ -130,7 +126,7 @@ struct Decoder
 			if ((frozen_bits[i/32] >> (i%32)) & 1 || k-- < crc_bits)
 				code[i] = code[j--];
 			else
-				code[i] = CODE::PolarHelper<code_type>::quant(9000);
+				code[i] = CODE::PolarHelper<code_type>::quant(32767);
 	}
 	void systematic()
 	{
@@ -406,8 +402,10 @@ struct Decoder
 				value precision = sp / np;
 				value snr = DSP::decibel(precision);
 				std::cerr << " " << snr;
+				// more resolution after rounding, which int16_t holds without clipping even the strong tones on
+				// fading channels, quantize() caps the slope
 				for (int i = 0; i < cons_cols; ++i)
-					mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], precision * weight[cons_cols*j+i]);
+					mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
 			}
 			std::cerr << std::endl;
 		} else {
