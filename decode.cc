@@ -359,13 +359,22 @@ struct Decoder
 			for (int i = 0; i < cons_cols; ++i)
 				cons[cons_cols*j+i] = frame_scale * (fdom[bin(i+code_off)] * conj(prev[i])) *
 					DSP::polar<value>(1, (i+code_off) * predicted * Const::TwoPi() / symbol_len - timing_shift * cfo_rad);
+			// the magnitude of the product is the power of the tone, and the phase of a weak one is mostly noise,
+			// which pulls the timing off under SFO, so only the stronger half of the tones goes into the estimate
+			for (int i = 0; i < cons_cols; ++i)
+				index[i] = norm(cons[cons_cols*j+i]);
+			value limit = DSP::quick_select(index, cons_cols / 2, cons_cols);
+			int count = 0;
 			for (int i = 0; i < cons_cols; ++i) {
-				code_type tmp[mod_max];
-				mod_hard(tmp, cons[cons_cols*j+i]);
-				index[i] = i + code_off;
-				phase[i] = arg(cons[cons_cols*j+i] * conj(mod_map(tmp)));
+				if (norm(cons[cons_cols*j+i]) > limit) {
+					code_type tmp[mod_max];
+					mod_hard(tmp, cons[cons_cols*j+i]);
+					index[count] = i + code_off;
+					phase[count] = arg(cons[cons_cols*j+i] * conj(mod_map(tmp)));
+					++count;
+				}
 			}
-			tse.compute(index, phase, cons_cols);
+			tse.compute(index, phase, count);
 			sum_yint += tse.yint();
 			for (int i = 0; i < cons_cols; ++i)
 				cons[cons_cols*j+i] *= DSP::polar<value>(1, -tse(i+code_off));
