@@ -179,11 +179,13 @@ struct Decoder
 				fdom[bin(i+mls1_off)] *= nrz(seq1());
 			int8_t soft[mls1_len];
 			uint8_t data[(mls1_len+7)/8];
+			// dividing by the tone before amplifies its noise where it came out weak, so take curr * conj(prev)
+			// instead, which weighs each tone by its power, normalized to keep the average soft bit
+			value sum = 0;
 			for (int i = 0; i < mls1_len; ++i)
-				soft[i] = std::min<value>(std::max<value>(
-					std::nearbyint(127 * demod_or_erase(
-					fdom[bin(i+mls1_off)], fdom[bin(i-1+mls1_off)]).real()),
-					-128), 127);
+				sum += norm(fdom[bin(i-1+mls1_off)]);
+			for (int i = 0; i < mls1_len; ++i)
+				soft[i] = quantize<int8_t>(value(16), sum > 0 ? (fdom[bin(i+mls1_off)] * conj(fdom[bin(i-1+mls1_off)])).real() * mls1_len / sum : value(0));
 			bool unique = osddec(data, soft, genmat);
 			if (!unique) {
 				std::cerr << "OSD error." << std::endl;
