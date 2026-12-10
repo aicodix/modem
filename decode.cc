@@ -79,7 +79,6 @@ struct Decoder
 	mesg_type mesg[44096], mess[65536];
 	code_type code[65536];
 	cmplx cons[cons_max], prev[cols_max];
-	value weight[cons_max];
 	cmplx fdom[symbol_len], tdom[symbol_len];
 	value index[cols_max], phase[cols_max];
 	value cfo_rad, sfo_rad;
@@ -100,15 +99,6 @@ struct Decoder
 	static int nrz(bool bit)
 	{
 		return 1 - 2 * bit;
-	}
-	static cmplx demod_or_erase(cmplx curr, cmplx prev)
-	{
-		if (!(norm(prev) > 0))
-			return 0;
-		cmplx cons = curr / prev;
-		if (!(norm(cons) <= 4))
-			return 0;
-		return cons;
 	}
 	const cmplx *mls0_seq()
 	{
@@ -339,6 +329,14 @@ struct Decoder
 		for (int i = 0; i < guard_len; ++i)
 			osc();
 		fwd(fdom, tdom);
+		// dividing by the tone of the symbol before amplifies its noise where it came out weak, so take
+		// curr * conj(prev), which weighs each tone by its power. One scale for the whole frame, from the
+		// power of the tones of the preamble, as normalizing each symbol by its own power undoes that
+		// weighting across the symbols of the long frames on fading channels
+		value sum_power = 0;
+		for (int i = 0; i < cons_cols; ++i)
+			sum_power += norm(fdom[bin(i+code_off)]);
+		value frame_scale = sum_power > 0 ? cons_cols / sum_power : 0;
 		// the timing drifts by the SFO, which turns the phase of the tones by a slope, and the window may
 		// have moved by whole samples since the last symbol, which turns them by the CFO too. Take off what
 		// is predicted, as the phase against the nearest constellation points wraps at larger slopes, and
@@ -359,15 +357,8 @@ struct Decoder
 			fwd(fdom, tdom);
 			value predicted = timing_drift - timing_shift;
 			for (int i = 0; i < cons_cols; ++i)
-				cons[cons_cols*j+i] = demod_or_erase(fdom[bin(i+code_off)], prev[i]) *
+				cons[cons_cols*j+i] = frame_scale * (fdom[bin(i+code_off)] * conj(prev[i])) *
 					DSP::polar<value>(1, (i+code_off) * predicted * Const::TwoPi() / symbol_len - timing_shift * cfo_rad);
-			// dividing by the tone of the symbol before amplifies its noise where it came out weak, so weigh each
-			// tone by its power, which curr * conj(prev) would do, normalized to keep the average precision
-			value sum_power = 0;
-			for (int i = 0; i < cons_cols; ++i)
-				sum_power += weight[cons_cols*j+i] = norm(prev[i]);
-			for (int i = 0; i < cons_cols; ++i)
-				weight[cons_cols*j+i] = sum_power > 0 ? weight[cons_cols*j+i] * cons_cols / sum_power : 0;
 			for (int i = 0; i < cons_cols; ++i) {
 				code_type tmp[mod_max];
 				mod_hard(tmp, cons[cons_cols*j+i]);
@@ -403,10 +394,10 @@ struct Decoder
 			value precision = sp / np;
 			value snr = DSP::decibel(precision);
 			std::cerr << " " << snr;
-			// more resolution after rounding, which int16_t holds without clipping even the strong tones on
-			// fading channels, quantize() caps the slope
+			// a fixed precision, as the product already carries the power of each tone, which maps the
+			// average tone to about 127 in QPSK and 69 in 8PSK, leaving int16_t room for the strong ones
 			for (int i = 0; i < cons_cols; ++i)
-				mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
+				mod_soft(code+mod_bits*(cons_cols*j+i), cons[cons_cols*j+i], 90);
 		}
 		std::cerr << std::endl;
 		lengthen();
