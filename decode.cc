@@ -41,11 +41,11 @@ void base37_decoder(char *str, long long int val, int len)
 template <typename value, typename cmplx, int rate>
 struct Decoder
 {
-	typedef int8_t code_type;
+	typedef int16_t code_type;
 #ifdef __AVX2__
-	typedef SIMD<code_type, 32 / sizeof(code_type)> mesg_type;
+	typedef SIMD<code_type, 32> mesg_type;
 #else
-	typedef SIMD<code_type, 16 / sizeof(code_type)> mesg_type;
+	typedef SIMD<code_type, 16> mesg_type;
 #endif
 	typedef DSP::Const<value> Const;
 	static const int code_order = 11;
@@ -298,12 +298,10 @@ struct Decoder
 				value precision = sp / np;
 				value snr = DSP::decibel(precision);
 				std::cerr << " " << snr;
-				for (int i = 0; i < cons_cols; ++i) {
-					value tone_precision = precision * weight[cons_cols*j+i];
-					if (std::is_same<code_type, int8_t>::value && tone_precision > 8)
-						tone_precision = 8;
-					mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], tone_precision);
-				}
+				// more resolution after rounding, which int16_t holds without clipping even the strong tones on
+				// fading channels, quantize() caps the slope
+				for (int i = 0; i < cons_cols; ++i)
+					mod_soft(code+2*(cons_cols*j+i), cons[cons_cols*j+i], 300 * precision * weight[cons_cols*j+i]);
 			}
 			std::cerr << std::endl;
 		} else {
