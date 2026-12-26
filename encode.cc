@@ -41,7 +41,7 @@ int read_analog(cmplx *values, const char *input_name)
 int read_digital(uint8_t *payload, int length, const char *input_name)
 {
 	std::ifstream input_file(input_name, std::ios::binary);
-	if (input_file.bad()) {
+	if (input_file.fail()) {
 		std::cerr << "Couldn't open file \"" << input_name << "\" for reading." << std::endl;
 		return -1;
 	}

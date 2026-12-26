@@ -66,7 +66,7 @@ void write_output(Decoder<value, cmplx, rate> *decoder, const char *output_name,
 		return;
 	}
 	std::ofstream output_file(output_name, std::ios::binary | std::ios::trunc);
-	if (output_file.bad()) {
+	if (output_file.fail()) {
 		std::cerr << "Couldn't open file \"" << output_name << "\" for writing." << std::endl;
 		return;
 	}
