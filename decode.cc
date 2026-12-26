@@ -239,7 +239,7 @@ struct Decoder
 		cons_cnt = cons_bits / mod_bits;
 		return true;
 	}
-	Decoder(uint8_t *out, DSP::ReadPCM<value> *pcm, int skip_count) :
+	Decoder(uint8_t *out, int *len, DSP::ReadPCM<value> *pcm, int skip_count) :
 		pcm(pcm), sync(mls0_seq()), crc0(0xA8F4), crc1(0xD419CC15)
 	{
 		CODE::BoseChaudhuriHocquenghemGenerator<255, 71>::matrix(genmat, true, {
@@ -314,10 +314,7 @@ struct Decoder
 			call_sign[9] = 0;
 			std::cerr << "call sign: " << call_sign << std::endl;
 			okay = true;
-		} while (skip_count--);
-
-		if (!okay)
-			return;
+		} while (!okay || skip_count--);
 
 		int cons_rows = cons_cnt / cons_cols;
 		int code_off = - cons_cols / 2;
@@ -436,6 +433,7 @@ struct Decoder
 			CODE::set_le_bit(out, i, decoded);
 		}
 		std::cerr << "bit flips: " << flips << std::endl;
+		*len = data_bits / 8;
 	}
 };
 
@@ -467,29 +465,35 @@ int main(int argc, char **argv)
 	if (argc > 3)
 		skip_count = std::atoi(argv[3]);
 
-	const int data_len = 43040 / 8;
-	uint8_t *output_data = new uint8_t[data_len];
+	const int data_max = 43040 / 8;
+	uint8_t *output_data = new uint8_t[data_max];
+	int data_len = 0;
 
 	switch (input_file.rate()) {
 	case 8000:
-		delete new Decoder<value, cmplx, 8000>(output_data, &input_file, skip_count);
+		delete new Decoder<value, cmplx, 8000>(output_data, &data_len, &input_file, skip_count);
 		break;
 	case 16000:
-		delete new Decoder<value, cmplx, 16000>(output_data, &input_file, skip_count);
+		delete new Decoder<value, cmplx, 16000>(output_data, &data_len, &input_file, skip_count);
 		break;
 	case 44100:
-		delete new Decoder<value, cmplx, 44100>(output_data, &input_file, skip_count);
+		delete new Decoder<value, cmplx, 44100>(output_data, &data_len, &input_file, skip_count);
 		break;
 	case 48000:
-		delete new Decoder<value, cmplx, 48000>(output_data, &input_file, skip_count);
+		delete new Decoder<value, cmplx, 48000>(output_data, &data_len, &input_file, skip_count);
 		break;
 	default:
 		std::cerr << "Unsupported sample rate." << std::endl;
 		return 1;
 	}
 
+	if (!data_len) {
+		std::cerr << "nothing decoded." << std::endl;
+		return 1;
+	}
+
 	std::ofstream output_file(output_name, std::ios::binary | std::ios::trunc);
-	if (output_file.bad()) {
+	if (output_file.fail()) {
 		std::cerr << "Couldn't open file \"" << output_name << "\" for writing." << std::endl;
 		return 1;
 	}

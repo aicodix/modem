@@ -408,7 +408,7 @@ int main(int argc, char **argv)
 		if (argc == 9 && input_name[0] == '-' && input_name[1] == 0)
 			input_name = "/dev/stdin";
 		std::ifstream input_file(input_name, std::ios::binary);
-		if (input_file.bad()) {
+		if (input_file.fail()) {
 			std::cerr << "Couldn't open file \"" << input_name << "\" for reading." << std::endl;
 			return 1;
 		}
