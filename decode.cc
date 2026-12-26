@@ -270,7 +270,7 @@ struct Decoder
 			value avg_yint = sum_yint / cons_rows;
 			//for (int i = 0; i < cons_cnt; ++i)
 			//	cons[i] *= DSP::polar<value>(1, -(avg_yint+avg_slope*((i%cons_cols)+code_off)));
-			sfo_rad -= avg_slope * symbol_len / value(symbol_len+guard_len);
+			sfo_rad = -avg_slope * symbol_len / value(symbol_len+guard_len);
 			cfo_rad += avg_yint / (symbol_len+guard_len);
 			std::cerr << "coarse sfo: " << 1000000 * sfo_rad / Const::TwoPi() << " ppm" << std::endl;
 			std::cerr << "finer cfo: " << cfo_rad * (rate / Const::TwoPi()) << " Hz " << std::endl;
