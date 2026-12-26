@@ -207,10 +207,10 @@ struct Decoder
 			call_sign[9] = 0;
 			std::cerr << "call sign: " << call_sign << std::endl;
 			okay = true;
-		} while (skip_count--);
+		} while (!okay || skip_count--);
 
 		*len = 0;
-		if (!okay || !oper_mode)
+		if (!oper_mode)
 			return;
 
 		for (int i = 0; i < symbol_pos+(symbol_len+guard_len); ++i)
@@ -395,7 +395,7 @@ int main(int argc, char **argv)
 	}
 
 	std::ofstream output_file(output_name, std::ios::binary | std::ios::trunc);
-	if (output_file.bad()) {
+	if (output_file.fail()) {
 		std::cerr << "Couldn't open file \"" << output_name << "\" for writing." << std::endl;
 		return 1;
 	}
